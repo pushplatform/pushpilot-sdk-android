@@ -25,6 +25,11 @@ if [[ -e "$repository/$coordinate" ]]; then
 fi
 # --prepared reuses the publication already prepared in this checkout.
 if [[ ${1:-} != --prepared ]]; then
+    # Gradle starts gpg with piped stdin. Let pinentry use the invoking terminal.
+    if [[ -t 0 ]]; then
+        GPG_TTY=$(tty)
+        export GPG_TTY
+    fi
     "$root/gradlew" -p "$root" :sdk:publishReleasePublicationToReleaseStagingRepository --no-daemon --console=plain
 fi
 for extension in aar pom module sources.jar javadoc.jar; do
