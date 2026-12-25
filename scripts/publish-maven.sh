@@ -112,7 +112,7 @@ if [[ $mode != --check ]]; then
     [[ $(gh api "repos/$repo" --jq '.permissions.push') == true ]] || fail "GitHub write access required for $repo."
 fi
 if [[ $existing == true ]]; then collect_assets "$repository/$coordinate"; fi
-title="PushPilot Android SDK $sdk_version"
+title="$sdk_version"
 git show "$source_commit:CHANGELOG.md" | awk -v version="$sdk_version" '/^# / {active=($2==version); next} active {print}' > "$work/notes"
 printf '\nAndroid SDK · `ru.pushplatform:sdk-android:%s`\n\n[Установка](https://github.com/%s/blob/%s/README.md)\n' "$sdk_version" "$repo" "$tag" >> "$work/notes"
 
