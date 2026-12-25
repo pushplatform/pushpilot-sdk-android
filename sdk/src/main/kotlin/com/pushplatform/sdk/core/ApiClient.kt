@@ -14,6 +14,8 @@ import java.util.concurrent.TimeUnit
 
 class ApiClient(private val apiKey: String = "", private val baseUrl: String = "https://api.pushpilot.ru") {
 
+    internal var diagnostics: DiagnosticReporter? = null
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -67,7 +69,7 @@ class ApiClient(private val apiKey: String = "", private val baseUrl: String = "
             put("device_model", deviceModel)
             listOf("device_kind", "locale", "timezone", "notification_permission").forEach { key -> metadata[key]?.let { put(key, it) } }
         }
-        executeRequest(buildRequest("/v1/installations", json.toString())) { result ->
+        executeRequest(buildRequest("/v1/installations", json.toString()), reportFailure = false) { result ->
             when (result) {
                 is Result.Success -> {
                     val installationId = runCatching { JSONObject(result.value).getString("id") }
@@ -132,7 +134,7 @@ class ApiClient(private val apiKey: String = "", private val baseUrl: String = "
 
         val request = buildRequest("/v1/installations/$installationId/tokens", json.toString())
 
-        executeRequest(request) { result ->
+        executeRequest(request, reportFailure = false) { result ->
             callback(result.map { body ->
                 runCatching { JSONObject(body).optString("subscription_id") }.getOrNull()?.takeIf { it.isNotEmpty() }
             })
@@ -151,7 +153,7 @@ class ApiClient(private val apiKey: String = "", private val baseUrl: String = "
             .put("subscription_id", subscriptionId)
             .put("opened", true)
         val path = "/notifications/" + java.net.URLEncoder.encode(notificationId, "UTF-8")
-        executeRequest(buildRequest(path, json.toString(), method = "PUT")) { result ->
+        executeRequest(buildRequest(path, json.toString(), method = "PUT"), reportFailure = false) { result ->
             callback(result.map { Unit })
         }
     }
@@ -159,7 +161,7 @@ class ApiClient(private val apiKey: String = "", private val baseUrl: String = "
     fun reportReceived(notificationId: String, applicationId: String, subscriptionId: String, callback: (Result<Unit>) -> Unit) {
         val json = JSONObject().put("app_id", applicationId).put("subscription_id", subscriptionId).put("received", true)
         val path = "/notifications/" + java.net.URLEncoder.encode(notificationId, "UTF-8")
-        executeRequest(buildRequest(path, json.toString(), method = "PUT")) { callback(it.map { Unit }) }
+        executeRequest(buildRequest(path, json.toString(), method = "PUT"), reportFailure = false) { callback(it.map { Unit }) }
     }
 
     fun resetBadge(applicationId: String, subscriptionId: String, revision: Int?, callback: (Result<Unit>) -> Unit) {
@@ -188,16 +190,20 @@ class ApiClient(private val apiKey: String = "", private val baseUrl: String = "
 
     private fun executeRequest(
         request: Request,
+        // Registration and notification callbacks report the final operation once.
+        reportFailure: Boolean = true,
         callback: (Result<String>) -> Unit
     ) {
         client.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
+                if (reportFailure) diagnostics?.report("network")
                 Logger.error("API request failed", e)
                 callback(Result.Failure(SdkError.NetworkError(e)))
             }
 
             override fun onResponse(call: Call, response: Response) {
                 response.use {
+                    if (reportFailure && !response.isSuccessful) diagnostics?.report("api_request")
                     when (response.code) {
                         in 200..299 -> {
                             val body = response.body?.string() ?: ""

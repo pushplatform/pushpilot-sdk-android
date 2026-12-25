@@ -163,16 +163,30 @@ class InitialFcmRegistrationTest {
 
     @Test fun `Firebase lookup failure does not report token registration success`() {
         whenever(firebase.token).thenReturn(Tasks.forException(IllegalStateException("controlled Firebase failure")))
-        server.enqueue(installationResponse())
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/v1/installations" -> installationResponse()
+                "/v1/sdk/diagnostics" -> MockResponse().setResponseCode(204)
+                else -> MockResponse().setResponseCode(400)
+            }
+        }
         configure()
-        request()
         awaitCondition { events.any { it.startsWith("initialized:") } && errors.isNotEmpty() }
+        val requests = listOf(request(), request())
         assertFalse(events.contains("registered"))
-        assertEquals(1, server.requestCount)
+        assertEquals(setOf("/v1/installations", "/v1/sdk/diagnostics"), requests.map { it.path }.toSet())
+        val diagnostic = requests.single { it.path == "/v1/sdk/diagnostics" }
+        assertNull(diagnostic.getHeader("Authorization"))
+        val data = JSONObject(diagnostic.body.readUtf8())
+        assertEquals("token_fetch", data.getString("code"))
+        assertEquals(BuildConfig.SDK_VERSION, data.getString("sdk_version"))
+        assertEquals(application, data.getString("application_id"))
+        assertTrue(data.keys().asSequence().all { it in setOf("application_id", "sdk_version", "os_version", "app_version", "platform", "code") })
     }
 
     @Test fun `backend rejects token registration without emitting registered event`() {
         server.enqueue(installationResponse()); server.enqueue(MockResponse().setResponseCode(401).setBody("{\"error\":\"denied\"}"))
+        server.enqueue(MockResponse().setResponseCode(204))
         configure()
         request(); awaitCondition { errors.isNotEmpty() }
         assertToken(request(), "existing-fcm-token", "development")

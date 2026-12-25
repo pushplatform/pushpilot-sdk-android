@@ -25,7 +25,6 @@ Completion возвращает Kotlin Result<String> с ID зарегистри
 | `getInstallationId()` | ID после регистрации на сервере |
 | `getSubscriptionId()` | ID FCM-подписки после принятия токена сервером |
 | `getDeviceToken()` | Последний доступный FCM-токен |
-| `getServerURL()` | API URL конфигурации |
 | `isConfigured()` | Готовность нативной конфигурации |
 | `refreshMetadata()` | Обновление метаданных устройства/разрешений |
 | `login(userId, metadata, callback)` | Привязка внешнего пользователя |
@@ -43,8 +42,8 @@ Completion возвращает Kotlin Result<String> с ID зарегистри
 
 ## Существующий FirebaseMessagingService
 
-`restore(context)` восстанавливает сохранённую нативную конфигурацию.
-`registerFcmToken(token)` передаёт новый токен в очередь регистрации.
+`restore(context)` восстанавливает сохраненную нативную конфигурацию.
+`registerFcmToken(token)` передает новый токен в очередь регистрации.
 `handleRemoteMessage(context, message, displayNotification = true)` обрабатывает
 сообщение и возвращает false для чужого payload. Если UI сообщения принадлежит
 приложению, передайте displayNotification=false.

@@ -1,6 +1,10 @@
+# 2.0.5 — 2026-12-24
+
+- Добавлена отправка кодов ошибок регистрации, FCM и API. Учитываются ошибки подтверждения доставки и открытия уведомлений.
+
 # 2.0.4 — 2026-11-09
 
-- Первый явный initialize заменяет автоматически восстановленные applicationId, URL и environment; без URL используется встроенный production endpoint.
+- Первый явный вызов `initialize` заменяет автоматически восстановленные настройки.
 - Совпадающая конфигурация использует текущую регистрацию, повторные конфликтующие явные вызовы остаются ошибкой.
 - Ответы прежней регистрации и подписки не изменяют новую конфигурацию; lifecycle callbacks не дублируются.
 - Maven-координата изменена на `ru.pushplatform:sdk-android`; Kotlin/Java-пакеты не изменены. Поставка доступна через публичный Maven-репозиторий GitHub, публикация Maven Central выполняется отдельно.
@@ -13,7 +17,7 @@
 
 # 2.0.2 — 2026-11-08
 
-- Примеры initialize показывают UUID и InitializeOptions с applicationId/debugMode без адреса сервера.
+- Примеры initialize показывают UUID и InitializeOptions с applicationId/debugMode.
 - Обновлены инструкции Maven, quick start, API и миграции; установочные примеры используют совместимый диапазон 2.x.
 - Тайм-аут скачивания Gradle увеличен с 10 до 60 секунд после повторных сетевых сбоев CI до компиляции.
 - Версия Maven и runtime metadata формируется из VERSION=2.0.2; функциональное поведение не менялось.
@@ -29,31 +33,31 @@ Use one VERSION for Maven artifacts, runtime metadata, User-Agent and publicatio
 # 1.2.5 — 2026-11-03
 
 - Alert приходит data-only. При закрытом приложении сервис сам показывает баннер, ставит бейдж из `badge` и отправляет `received`.
-- При входе бейдж иконки становится 0 и серверный счётчик сбрасывается через `PUT /badge`. `ios_badgeType` действует и на Android.
+- При входе бейдж иконки становится 0 и серверный счетчик сбрасывается через `PUT /badge`. `ios_badgeType` действует и на Android.
 - При входе SDK сообщает сессию для метрики `influenced`.
 
 # 1.2.4 — 2026-11-02
 
-- При клике по уведомлению SDK отправляет `PUT /notifications/{id}`, включая клик по уведомлению, которое нарисовала система, пока приложение было закрыто. До `initialize` и до регистрации токена открытие ждёт в очереди.
+- При клике по уведомлению SDK отправляет `PUT /notifications/{id}`, включая клик по уведомлению, которое нарисовала система, пока приложение было закрыто. До `initialize` и до регистрации токена открытие ждет в очереди.
 - `ParsedNotification.notificationId` содержит id уведомления от сервера. Поле `notification_id` больше не попадает в `customData`.
 - `getSubscriptionId()` возвращает id FCM-подписки из ответа регистрации токена.
 
 # 1.2.3 — 2026-11-02
 
-- `foregroundBannerFallback` задаёт секунды запасного системного баннера, если `finish()` не вызван. Ноль и отсутствие оставляют ожидание обработчика.
+- `foregroundBannerFallback` задает секунды запасного системного баннера, если `finish()` не вызван. Ноль и отсутствие оставляют ожидание обработчика.
 
 # 1.2.2 — 2026-11-02
 
-- Показ foreground-уведомления ждёт `finish()` без таймера. Если обработчик не вернулся, баннер не показывается.
+- Показ foreground-уведомления ждет `finish()` без таймера. Если обработчик не вернулся, баннер не показывается.
 
 # 1.2.1 — 2026-11-02
 
-- `login(userId, metadata)` отправляет metadata в тело login. Сервер сохраняет её в тегах пользователя.
-- Показ foreground-уведомления можно удержать, пока обработчик не вернётся. `getDeviceToken()` отдаёт последний FCM-токен.
+- `login(userId, metadata)` отправляет metadata в тело login. Сервер сохраняет ее в тегах пользователя.
+- Показ foreground-уведомления можно удержать, пока обработчик не вернется. `getDeviceToken()` отдает последний FCM-токен.
 
 # 1.2.0 — 2026-11-01
 
-- `initialize(context, applicationId)` or `initialize(context, InitializeOptions)` registers the device without a secret key. With no URL the server is https://api.pushpilot.ru.
+- `initialize(context, applicationId)` or `initialize(context, InitializeOptions)` registers the device without a secret key.
 - Published as `com.pushplatform:sdk-android:1.2.0` from commit `46c76cf` to the public Maven repository on the `maven` branch. Git tag `v1.2.0` points at that commit.
 - The SDK exposes the FCM token and can suppress a foreground notification.
 

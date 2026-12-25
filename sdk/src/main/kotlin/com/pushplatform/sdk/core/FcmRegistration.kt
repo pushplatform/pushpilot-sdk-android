@@ -8,7 +8,8 @@ internal class FcmRegistration(
     private val bundleId: String,
     private val isCurrent: () -> Boolean,
     private val updated: () -> Unit,
-    private val failed: (SdkError) -> Unit
+    private val failed: (SdkError) -> Unit,
+    private val diagnostics: DiagnosticReporter? = null
 ) {
     private var installationId: String? = null
     private var token: String? = null
@@ -45,7 +46,7 @@ internal class FcmRegistration(
                 onFailure = { if (token == null) error = SdkError.NetworkError(it) }
             )
         }
-        error?.let { failed(it) }
+        error?.let { diagnostics?.report("token_fetch"); failed(it) }
         registerLatest()
     }
 
@@ -83,7 +84,7 @@ internal class FcmRegistration(
             }
             // Host callbacks may reconfigure the SDK; do not invoke them under our state lock.
             if (notify) updated()
-            error?.let { failed(it) }
+            error?.let { diagnostics?.report("token_registration"); failed(it) }
             // Serialize rotations: an old request/retry cannot overwrite a newer token.
             if (newerToken) registerLatest()
         }

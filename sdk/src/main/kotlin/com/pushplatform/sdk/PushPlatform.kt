@@ -30,6 +30,13 @@ import com.pushplatform.sdk.notifications.BadgeCount
 
 class PushPlatform private constructor() {
 
+    @Volatile private var wrapper: Pair<String, String>? = null
+
+    /** Identifies the client library in grouped diagnostics. */
+    fun setDiagnosticWrapper(name: String, version: String) {
+        if (name == "flutter_android" || name == "rn_android") wrapper = name to version
+    }
+
     @Volatile private var configuration: PushConfiguration? = null
     private var configurationWasRestored = false
     private var applicationContext: Context? = null
@@ -179,7 +186,12 @@ class PushPlatform private constructor() {
         }
         secureStorage!!.putString("registration_scope", scope)
         installationManager = InstallationManager(secureStorage!!)
+        apiClient?.diagnostics?.close()
         apiClient = ApiClient(apiKey, baseUrl)
+        if (applicationId != null) {
+            val versionName = runCatching { appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName }.getOrNull()
+            apiClient!!.diagnostics = com.pushplatform.sdk.core.DiagnosticReporter(applicationId, baseUrl, versionName) { wrapper }
+        }
         val registry = TokenRegistry(apiClient!!, secureStorage!!,
             isCurrent = { configurationVersion.get() == version }, configurationLock = this)
         registry.onSubscriptionId = { openReporter.flush() }
@@ -218,7 +230,8 @@ class PushPlatform private constructor() {
             fcmTokenManager!!, appContext.packageName,
             isCurrent = { configurationVersion.get() == version },
             updated = { deviceToken = fcmTokenManager?.getToken(); delegate?.didUpdateFcmToken() },
-            failed = { delegate?.didFailToRegisterFcmToken(it) }
+            failed = { delegate?.didFailToRegisterFcmToken(it) },
+            diagnostics = apiClient?.diagnostics
         )
         synchronized(tokenLock) {
             fcmRegistration = registration
@@ -255,7 +268,10 @@ class PushPlatform private constructor() {
                         finishInitialization(Result.success(result.value))
                         if (configurationVersion.get() == version) delegate?.didInitialize(result.value)
                     }
-                    is ApiClient.Result.Failure -> finishInitialization(Result.failure(result.error))
+                    is ApiClient.Result.Failure -> {
+                        apiClient?.diagnostics?.report("initialization")
+                        finishInitialization(Result.failure(result.error))
+                    }
                 }
             }
         }
@@ -292,7 +308,13 @@ class PushPlatform private constructor() {
     internal fun reportReceived(notificationId: String) {
         val appId = configuration?.applicationId ?: return
         val subscriptionId = tokenRegistry?.getSubscriptionId() ?: return
-        apiClient?.reportReceived(notificationId, appId, subscriptionId) { }
+        val client = apiClient ?: return
+        client.reportReceived(notificationId, appId, subscriptionId) { result ->
+            if (result is ApiClient.Result.Failure) {
+                client.diagnostics?.report("receipt")
+                Logger.debug("Notification receipt was not recorded")
+            }
+        }
     }
 
     private fun clearBadgeAndReportSession() {

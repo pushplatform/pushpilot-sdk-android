@@ -58,7 +58,7 @@ android {
     }
     kotlinOptions { jvmTarget = "11" }
 }
-dependencies { implementation("ru.pushplatform:sdk-android:2.0.4") }
+dependencies { implementation("ru.pushplatform:sdk-android:2.0.5") }
 EOF
 cat > "$consumer/app/src/main/AndroidManifest.xml" <<'EOF'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">

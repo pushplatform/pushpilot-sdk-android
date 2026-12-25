@@ -67,7 +67,7 @@ Maven coordinate: `ru.pushplatform:sdk-android`. Kotlin/Java packages remain `co
 
 ```kotlin
 dependencies {
-    implementation("ru.pushplatform:sdk-android:[2.0.4,3.0)")
+    implementation("ru.pushplatform:sdk-android:[2.0.5,3.0)")
 
     // Firebase (if not already included)
     implementation(platform("com.google.firebase:firebase-bom:32.7.0"))
@@ -127,7 +127,7 @@ PushPlatform.getInstance().login("user_123") { result ->
 
 ### 5. Notification opens
 
-При клике по уведомлению SDK сам отправляет `PUT /notifications/{id}`, в том числе когда приложение было закрыто и уведомление нарисовала система. Если `initialize` ещё не вызван, открытие ждёт в очереди. Приложению ничего вызывать не нужно. `notification.notificationId` в `didOpenNotification` и `didReceiveNotification` — id из ответа `POST /notifications`; поле `notification_id` не попадает в `customData`. `getSubscriptionId()` возвращает id FCM-подписки после регистрации токена.
+При клике по уведомлению SDK сам отправляет `PUT /notifications/{id}`, в том числе когда приложение было закрыто и уведомление нарисовала система. Если `initialize` еще не вызван, открытие ждет в очереди. Приложению ничего вызывать не нужно. `notification.notificationId` в `didOpenNotification` и `didReceiveNotification` — id из ответа `POST /notifications`; поле `notification_id` не попадает в `customData`. `getSubscriptionId()` возвращает id FCM-подписки после регистрации токена.
 
 ## Documentation
 
@@ -197,7 +197,7 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
 
 ---
 
-**Current Version**: 2.0.4
+**Current Version**: 2.0.5
 **Last Updated**: 2026-11-01
 
 ### FCM registration
@@ -213,3 +213,7 @@ Use the same application ID in SDKs on every platform. Device registration does 
 No project or environment selection is required. Existing explicit environment arguments remain supported for compatibility.
 The SDK reports actual model, OS/SDK/app versions, language, time zone, notification permission and device kind. Unknown values remain unknown; emulator/simulator detection is not device attestation. A test subscription is a separate console flag.
 Metadata refreshes on foreground entry and after a permission change.
+
+## Диагностика
+
+Откройте «Разработка → Диагностика → SDK» в кабинете PushPilot. Отчет включает ID приложения, платформу, код ошибки и версии SDK, приложения и ОС при наличии. В отчет не включаются токены, содержимое уведомлений, текст исключения и ID устройства. Одинаковый код отправляется не чаще раза в 15 минут в рамках одного процесса. Повторы при сбое сети хранятся в памяти.

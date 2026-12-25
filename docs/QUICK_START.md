@@ -1,4 +1,4 @@
-# Быстрый старт — Android SDK 2.0.4
+# Быстрый старт — Android SDK 2.0.5
 
 ## Зависимости
 
@@ -14,7 +14,7 @@ maven {
 В dependencies приложения:
 
 ```kotlin
-implementation("ru.pushplatform:sdk-android:[2.0.4,3.0)")
+implementation("ru.pushplatform:sdk-android:[2.0.5,3.0)")
 ```
 
 Подключите Firebase google-services.json своего приложения и Google Services
@@ -54,6 +54,6 @@ SDK предоставляет свой service. Если приложение �
 
 SDK доставляет custom data; полноэкранный интерфейс, calling permissions,
 сигналинг и аудио принадлежат приложению. Перед ответом проверяйте состояние
-вызова и deadline. Отменённые и повторные сообщения должны быть идемпотентными.
+вызова и deadline. Отмененные и повторные сообщения должны быть идемпотентными.
 
 [Полная интеграция](../README.md) · [Миграция](MIGRATION_2.md)

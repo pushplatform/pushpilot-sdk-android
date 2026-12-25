@@ -44,6 +44,7 @@ class NotificationOpenReporter {
         ids.forEach { id ->
             client.reportOpen(id, appId, subscription) { result ->
                 if (result is ApiClient.Result.Failure) {
+                    client.diagnostics?.report("open")
                     Logger.debug("Notification open was not recorded: ${result.error.message}")
                     // Repeated opens are not counted twice, so a network failure is retried on the next flush.
                     if (result.error is SdkError.NetworkError) synchronized(lock) { enqueue(id) }
