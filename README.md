@@ -60,7 +60,7 @@ dependencyResolutionManagement {
 }
 ```
 
-The SDK is published in this public Maven repository, not Maven Central.
+The release script publishes to both the public GitHub Maven repository and Maven Central. The GitHub repository also serves releases while Central processes them.
 No GitHub credentials, local SDK checkout, or Maven Local setup are required.
 Maven coordinate: `ru.pushplatform:sdk-android`. Kotlin/Java packages remain `com.pushplatform.sdk`; the API remains `PushPlatform`.
 

@@ -7,6 +7,7 @@ mode=${1:-}
 [[ $# -le 1 ]] || fail 'Use --check or --prepared.'
 case "$mode" in ''|--prepared|--check) ;; *) fail "Unknown option: $mode" ;; esac
 
+signing_key=A71B2CC8B220144377C9EB2685084BEFE83D9955
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 repo=pushplatform/pushpilot-sdk-android
@@ -45,7 +46,7 @@ if [[ -e "$repository/$coordinate" ]]; then
     [[ $source_commit =~ ^[0-9a-f]{40}$ ]] || fail 'Cannot determine original Maven source commit.'
     git merge-base --is-ancestor "$source_commit" "$main" || fail 'Source commit not in main. Fetch main and retry.'
     [[ $(git show "$source_commit:VERSION") == "$sdk_version" ]] || fail 'Maven source version mismatch.'
-    echo "Maven $sdk_version already published from $source_commit. Reusing the original artifacts."
+    echo "GitHub Maven $sdk_version already published from $source_commit. Reusing the original artifacts."
 else
     [[ $main == "$source_commit" ]] || fail 'Push the release commit to main first.'
     [[ -z $(git status --porcelain --untracked-files=no) ]] || fail 'Commit source and publication changes first.'
@@ -61,8 +62,9 @@ check_tag() {
 }
 check_tag
 
+github_auth=false
 api() {
-    if [[ $mode == --check ]]; then
+    if [[ $mode == --check || $github_auth == false ]]; then
         curl -fsSL --retry 2 --max-time 30 "https://api.github.com/repos/$repo/$1"
     else
         gh api "repos/$repo/$1"
@@ -104,15 +106,187 @@ collect_assets() {
     echo 'Verified five Maven artifacts and prepared SHA256SUMS.'
 }
 
-if [[ $mode != --check ]]; then
-    command -v gh >/dev/null || fail 'Install GitHub CLI with brew install gh.'
-    if ! gh auth status --hostname github.com >/dev/null 2>&1; then
-        gh auth login --hostname github.com --web --git-protocol https
-    fi
-    [[ $(gh api "repos/$repo" --jq '.permissions.push') == true ]] || fail "GitHub write access required for $repo."
-fi
+# Central accepts the same signed files that GitHub Maven publishes. Never rebuild on retry.
+central() {
+    python3 - "$1" "$sdk_version" "$coordinate" "$assets" "$work" <<'PY'
+import base64, fcntl, getpass, json, re, subprocess, sys, time
+from pathlib import Path
+
+mode, version, coordinate, assets, work = sys.argv[1:]
+work, assets = Path(work), Path(assets)
+name = f'sdk-android-{version}'
+api = 'https://central.sonatype.com/api/v1/publisher'
+url = f'https://repo.maven.apache.org/maven2/{coordinate}/{name}.aar'
+state = Path(subprocess.check_output(['git', 'rev-parse', '--git-common-dir'], text=True).strip()) / f'central-{version}.id'
+
+def public():
+    path = work / 'central.aar'
+    code = subprocess.check_output(['curl', '-sS', '--max-time', '45', '--retry', '2',
+                                    '-o', str(path), '-w', '%{http_code}', url], text=True)
+    if code == '404':
+        return False
+    if code != '200':
+        raise SystemExit(f'Central HTTP {code}. Cannot determine publication state.')
+    aar = assets / (name + '.aar')
+    if not aar.is_file() or path.read_bytes() != aar.read_bytes():
+        raise SystemExit('Central already contains this version. Cannot verify identical GitHub Maven AAR.')
+    print('Maven Central verified — ' + url, flush=True)
+    return True
+
+portal = 'https://central.sonatype.com/publishing/deployments'
+
+def valid_id(value):
+    return re.fullmatch(r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}', value)
+
+def save_state(value):
+    tmp = state.with_suffix('.tmp')
+    tmp.write_text(value + '\n')
+    tmp.replace(state)
+
+def prompt(label):
+    with open('/dev/tty', 'r') as tty:
+        print(label, end='', flush=True, file=sys.stderr)
+        return tty.readline().strip()
+
+if public():
+    sys.exit(0)
+if mode == '--check':
+    saved = state.read_text().strip() if state.exists() else ''
+    if valid_id(saved):
+        print('Maven Central — deployment ' + saved)
+    elif state.exists():
+        print(f'Статус загрузки неизвестен. Проверьте {portal} и повторите ./scripts/publish-maven.sh')
+    else:
+        print('Maven Central — not published')
+    sys.exit(0)
+
+lock = state.with_suffix('.lock').open('a')
+try:
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    raise SystemExit('Another Central upload is already running for this version.')
+
+deployment = state.read_text().strip() if state.exists() else ''
+recovering = state.exists() and not valid_id(deployment)
+if recovering:
+    print(f'Прошлая отправка {name} не вернула ID. Проверьте {portal}', flush=True)
+    choice = prompt('Введите ID существующей загрузки или RETRY, если загрузки нет. Enter — отмена: ')
+    if choice == 'RETRY':
+        deployment = ''
+    elif valid_id(choice):
+        deployment = choice
+    else:
+        raise SystemExit('Отменено. Пакет не отправлен.')
+
+def token():
+    user = prompt('Central token username: ')
+    password = getpass.getpass('Central token password: ')
+    if not user or not password:
+        raise SystemExit('Введите оба поля токена Sonatype Central.')
+    return b'Authorization: Bearer ' + base64.b64encode(f'{user}:{password}'.encode()) + b'\n'
+
+# Pass the token on stdin. Neither curl arguments nor the state file contain credentials.
+header = None
+def request(endpoint, *options, upload=False):
+    global header
+    for _ in range(3):
+        if header is None:
+            header = token()
+        if upload:
+            if public():
+                sys.exit(0)
+            save_state('uploading')
+        try:
+            response = subprocess.check_output([
+                'curl', '--disable', '--silent', '--show-error', '--max-time', '120',
+                '--header', '@-', '--write-out', '\\n%{http_code}', *options, api + endpoint
+            ], input=header).decode()
+        except (subprocess.CalledProcessError, UnicodeError):
+            raise SystemExit(f'Нет ответа от Central. Проверьте {portal} и повторите команду.')
+        body, _, code = response.rpartition('\n')
+        if code in ('401', '403'):
+            if upload:
+                state.unlink(missing_ok=True)
+            print(f'Central HTTP {code}. Проверьте токен и права на публикацию. Введите данные заново.',
+                  file=sys.stderr)
+            header = None
+            continue
+        if not code.startswith('2'):
+            if upload and code in ('400', '413', '415', '422', '429'):
+                state.unlink(missing_ok=True)
+            raise SystemExit(f'Central HTTP {code}. Проверьте {portal} и повторите команду.')
+        return body.strip()
+    raise SystemExit('Central отклонил авторизацию. Проверьте токен на https://central.sonatype.com/usertoken')
+
+if not deployment:
+    deployment = request(f'/upload?publishingType=AUTOMATIC&name={name}', '--form',
+                         f'bundle=@{work / "central.zip"}', upload=True)
+    if not valid_id(deployment):
+        raise SystemExit(f'Central не вернул ID. Проверьте {portal} и повторите команду.')
+    save_state(deployment)
+    recovering = False
+
+print(f'Central deployment {deployment}', flush=True)
+last = None
+for attempt in range(60):
+    if attempt:
+        time.sleep(15)
+    try:
+        result = json.loads(request('/status?id=' + deployment, '--request', 'POST'))
+        status = result['deploymentState']
+    except (ValueError, KeyError, TypeError):
+        raise SystemExit('Не удалось получить статус Central. Повторите ./scripts/publish-maven.sh')
+    if recovering:
+        expected = f'pkg:maven/ru.pushplatform/sdk-android@{version}'
+        if result.get('deploymentId') != deployment or not (
+                expected in (result.get('purls') or []) or result.get('deploymentName') == name):
+            raise SystemExit('Не удалось подтвердить, что ID относится к этой версии. Проверьте Central Portal.')
+        save_state(deployment)
+        recovering = False
+    if status != last:
+        print('Maven Central — ' + status, flush=True)
+        last = status
+    if status == 'FAILED':
+        state.unlink()
+        raise SystemExit('Central validation failed: ' + json.dumps(result.get('errors', {}), ensure_ascii=False))
+    if status == 'PUBLISHED':
+        if not public():
+            print('Sonatype accepted the publication. The public AAR is still propagating. Do not upload again.')
+        sys.exit(0)
+    if status not in ('PENDING','VALIDATING','VALIDATED','PUBLISHING'):
+        raise SystemExit('Unexpected Central status. Check Central Portal.')
+raise SystemExit('Central is still processing. Repeat ./scripts/publish-maven.sh to resume status checks.')
+PY
+}
+
+prepare_bundle() {
+    python3 - "$1" "$coordinate" "$assets" "$work" "$signing_key" <<'PY'
+import hashlib, subprocess, sys, zipfile
+from pathlib import Path
+folder, coordinate, assets, work, key = sys.argv[1:]
+folder = Path(folder)
+with zipfile.ZipFile(Path(work) / 'central.zip', 'w', compression=zipfile.ZIP_DEFLATED) as bundle:
+    for asset in sorted(Path(assets).glob('sdk-*')):
+        sig = folder / (asset.name + '.asc')
+        if not sig.is_file() or sig.is_symlink():
+            raise SystemExit(f'Missing signature {sig.name}')
+        check = subprocess.run(['gpg', '--batch', '--no-auto-key-retrieve', '--status-fd=1', '--verify',
+                                str(sig), str(asset)], text=True, capture_output=True)
+        if check.returncode or not any(key in line.split() for line in check.stdout.splitlines()
+                                       if line.startswith('[GNUPG:] VALIDSIG ')):
+            raise SystemExit(f'Invalid signature or missing public signing key for {asset.name}')
+        path = coordinate + '/' + asset.name
+        data = asset.read_bytes()
+        bundle.writestr(path, data)
+        bundle.writestr(path + '.asc', sig.read_bytes())
+        for algo in ('md5','sha1','sha256','sha512'):
+            bundle.writestr(path + '.' + algo, hashlib.new(algo, data).hexdigest())
+print('Verified original signatures and prepared the Maven Central bundle.')
+PY
+}
+
 if [[ $existing == true ]]; then collect_assets "$repository/$coordinate"; fi
-title="$sdk_version"
+title="v$sdk_version"
 git show "$source_commit:CHANGELOG.md" | awk -v version="$sdk_version" '/^# / {active=($2==version); next} active {print}' > "$work/notes"
 printf '\nAndroid SDK · `ru.pushplatform:sdk-android:%s`\n\n[Установка](https://github.com/%s/blob/%s/README.md)\n' "$sdk_version" "$repo" "$tag" >> "$work/notes"
 
@@ -146,29 +320,47 @@ print("draft" if r["draft"] else "published", *missing)
 ' "$tag" "$title" "$assets"
 }
 state=$(release_state)
+if [[ $mode != --check && $state != published ]]; then
+    command -v gh >/dev/null || fail 'Install GitHub CLI with brew install gh.'
+    if ! gh auth status --hostname github.com >/dev/null 2>&1; then
+        gh auth login --hostname github.com --web --git-protocol https
+    fi
+    [[ $(gh api "repos/$repo" --jq '.permissions.push') == true ]] || fail "GitHub write access required for $repo."
+    github_auth=true
+    state=$(release_state)
+fi
 echo "GitHub Release $tag — $state"
 if [[ $state != missing ]]; then
     [[ $existing == true && -n $target ]] || fail 'Existing GitHub release lacks Maven artifacts or tag.'
-    if [[ $state == published ]]; then echo "https://github.com/$repo/releases/tag/$tag"; exit 0; fi
+fi
+if [[ $existing == true ]]; then
+    prepare_bundle "$repository/$coordinate"
+fi
+if [[ $state == published ]]; then
+    echo "https://github.com/$repo/releases/tag/$tag"
+    central "$mode"
+    exit 0
 fi
 wait_ci main
 if [[ $mode == --check ]]; then
     if [[ -z $target ]]; then echo "Would create $tag at $source_commit."; else wait_ci "$tag"; fi
+    central "$mode"
     echo 'Check only. Nothing published.'
     exit 0
 fi
 
-if [[ $existing == false ]]; then
+publish_github_maven() {
 # --prepared reuses the publication already prepared in this checkout.
-if [[ ${1:-} != --prepared ]]; then
+if [[ $mode != --prepared ]]; then
     # Gradle starts gpg with piped stdin. Let pinentry use the invoking terminal.
     if [[ -t 0 ]]; then
         GPG_TTY=$(tty)
         export GPG_TTY
     fi
-    "$root/gradlew" -p "$root" :sdk:publishReleasePublicationToReleaseStagingRepository --no-daemon --console=plain
+    "$root/gradlew" -p "$root" :sdk:publishReleasePublicationToReleaseStagingRepository -Psigning.gnupg.keyName="$signing_key" --no-daemon --console=plain
 fi
 collect_assets "$staging/$coordinate"
+prepare_bundle "$staging/$coordinate"
 # Copy only the new immutable coordinate; never replace older release files.
 mkdir -p "$repository/$(dirname "$coordinate")"
 cp -R "$staging/$coordinate" "$repository/$coordinate"
@@ -201,7 +393,9 @@ EOF
 git -C "$repository" add .
 git -C "$repository" commit -m "release: publish Android SDK $sdk_version from $source_commit"
 git -C "$repository" push origin maven
-fi
+}
+
+if [[ $existing == false ]]; then publish_github_maven; fi
 
 if [[ -z $target ]]; then
     [[ -n $local_target ]] || git tag "$tag" "$source_commit"
@@ -229,3 +423,4 @@ elif [[ $state != published ]]; then
 fi
 [[ $(release_state) == published ]] || fail 'Check GitHub release status and retry.'
 echo "Published Maven and GitHub Release — https://github.com/$repo/releases/tag/$tag"
+central "$mode"
