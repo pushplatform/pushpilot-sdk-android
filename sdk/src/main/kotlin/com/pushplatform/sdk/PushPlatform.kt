@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.RemoteMessage
 import com.pushplatform.sdk.core.ApiClient
@@ -55,6 +56,8 @@ class PushPlatform private constructor() {
     private val openReporter = NotificationOpenReporter()
     @Volatile private var fcmRegistration: FcmRegistration? = null
     private var pendingFcmToken: String? = null
+    @Volatile private var channelRegistrations = emptyMap<String, FcmRegistration>()
+    private val pendingChannelTokens = mutableMapOf<String, String>()
 
     private val eventLock = Any()
     private val pendingOpens = ArrayDeque<ParsedNotification>()
@@ -137,6 +140,7 @@ class PushPlatform private constructor() {
     }
 
     fun getDeviceToken(): String? = deviceToken ?: fcmTokenManager?.getToken()
+        ?: secureStorage?.getString("huawei_token") ?: secureStorage?.getString("rustore_token")
     fun getServerURL(): String = configuration?.apiBaseUrl ?: DEFAULT_API_BASE_URL
 
     @Synchronized
@@ -159,6 +163,7 @@ class PushPlatform private constructor() {
         configurationWasRestored = false
         val version = configurationVersion.incrementAndGet()
         fcmRegistration = null
+        channelRegistrations = emptyMap()
         Logger.debugMode = debugMode
         Logger.debug("Configuring PushPlatform SDK")
 
@@ -182,6 +187,11 @@ class PushPlatform private constructor() {
         if (previousScope != null && previousScope != scope) {
             secureStorage!!.remove("backend_installation_id")
             secureStorage!!.remove("subscription_id")
+            secureStorage!!.remove("huawei_token")
+            secureStorage!!.remove("rustore_token")
+            secureStorage!!.remove("subscription_huawei")
+            secureStorage!!.remove("subscription_rustore")
+            secureStorage!!.remove("channel_routes")
             secureStorage!!.remove(KEY_BADGE_REVISION)
         }
         secureStorage!!.putString("registration_scope", scope)
@@ -207,6 +217,7 @@ class PushPlatform private constructor() {
                 refreshMetadata()
                 userManager?.retryPending()
                 fcmRegistration?.retryPending()
+                channelRegistrations.values.forEach { it.retryPending() }
                 clearBadgeAndReportSession()
             }
         }
@@ -223,6 +234,7 @@ class PushPlatform private constructor() {
             finishInitialization(Result.failure(IllegalArgumentException("applicationId is required for installation registration")))
             return
         }
+        openReporter.route = { id -> channelRoutes().optString(id).takeIf { it.isNotBlank() } }
         openReporter.start(apiClient!!, configuredApplicationId) { registry.getSubscriptionId() }
 
         val manager = installationManager!!
@@ -237,8 +249,9 @@ class PushPlatform private constructor() {
             fcmRegistration = registration
             pendingFcmToken?.let { registration.refreshed(it) }
         }
+        startChannels(appContext, version, registry, reportedEnvironment.orEmpty())
         val fetchVersion = registration.fetchVersion()
-        try {
+        if (channelRegistrations.isEmpty() || FirebaseApp.getApps(appContext).any { it.name == FirebaseApp.DEFAULT_APP_NAME }) try {
             FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
                 val result = if (task.isSuccessful) Result.success(task.result)
                     else Result.failure(task.exception ?: IllegalStateException("FCM token unavailable"))
@@ -264,6 +277,7 @@ class PushPlatform private constructor() {
                     is ApiClient.Result.Success -> {
                         manager.saveBackendInstallationId(result.value)
                         registration.installationReady(result.value)
+                        channelRegistrations.values.forEach { it.installationReady(result.value) }
                         Logger.info("SDK configured with installation ID: ${result.value}")
                         finishInitialization(Result.success(result.value))
                         if (configurationVersion.get() == version) delegate?.didInitialize(result.value)
@@ -307,7 +321,8 @@ class PushPlatform private constructor() {
 
     internal fun reportReceived(notificationId: String) {
         val appId = configuration?.applicationId ?: return
-        val subscriptionId = tokenRegistry?.getSubscriptionId() ?: return
+        val subscriptionId = channelRoutes().optString(notificationId).takeIf { it.isNotEmpty() }
+            ?: tokenRegistry?.getSubscriptionId() ?: return
         val client = apiClient ?: return
         client.reportReceived(notificationId, appId, subscriptionId) { result ->
             if (result is ApiClient.Result.Failure) {
@@ -388,6 +403,10 @@ class PushPlatform private constructor() {
         isInForeground: Boolean
     ): Boolean {
         Logger.debug("Processing FCM message: ${message.messageId}, foreground=$isInForeground")
+        return notifyDelegate(parsed, isInForeground)
+    }
+
+    private fun notifyDelegate(parsed: ParsedNotification, isInForeground: Boolean): Boolean {
         val display = NotificationDisplay(parsed)
         if (isInForeground) delegate?.notificationWillDisplay(display)
         delegate?.didReceiveNotification(parsed, isInForeground)
@@ -438,6 +457,11 @@ class PushPlatform private constructor() {
         if (!message.data.containsKey("notification_id")) return false
         restore(context)
         val parsed = NotificationParser().parse(message)
+        return handleParsed(context, parsed, displayNotification, message)
+    }
+
+    private fun handleParsed(context: Context, parsed: ParsedNotification,
+                             displayNotification: Boolean, message: RemoteMessage? = null): Boolean {
         val key = parsed.notificationId ?: parsed.eventId
         if (key != null) {
             synchronized(messageDeduplication) {
@@ -446,7 +470,8 @@ class PushPlatform private constructor() {
             }
         }
         val foreground = isAppInForeground()
-        val prevented = onFcmMessageReceived(message, parsed, foreground)
+        val prevented = if (message == null) notifyDelegate(parsed, foreground)
+            else onFcmMessageReceived(message, parsed, foreground)
         parsed.badge?.let { BadgeCount.apply(context.applicationContext, it) }
         parsed.badgeRevision?.let { saveBadgeRevision(it) }
         parsed.notificationId?.let { reportReceived(it) }
@@ -455,6 +480,61 @@ class PushPlatform private constructor() {
             NotificationHandler(context.applicationContext).displayNotification(parsed)
         }
         return true
+    }
+
+    private fun startChannels(context: Context, version: Long, registry: TokenRegistry, environment: String) {
+        val app = context as? Application ?: return
+        val metadata = runCatching {
+            app.packageManager.getApplicationInfo(app.packageName, android.content.pm.PackageManager.GET_META_DATA).metaData
+        }.getOrNull() ?: return
+        for (name in listOf("rustore", "huawei")) {
+            val className = metadata.getString("com.pushplatform.channel.$name") ?: continue
+            val manager = FcmTokenManager(secureStorage!!, registry, environment, name)
+            val registration = FcmRegistration(manager, app.packageName,
+                isCurrent = { configurationVersion.get() == version },
+                updated = {}, failed = {}, diagnostics = apiClient?.diagnostics)
+            channelRegistrations = channelRegistrations + (name to registration)
+            pendingChannelTokens.remove(name)?.let { registration.refreshed(it) }
+            val fetch = registration.fetchVersion()
+            val callback = object : AndroidChannel.Callback {
+                override fun token(value: String) = registration.fetched(fetch, Result.success(value))
+                override fun failed() = registration.fetched(fetch, Result.failure(IllegalStateException(name)))
+            }
+            try {
+                (Class.forName(className).getDeclaredConstructor().newInstance() as AndroidChannel).start(app, callback)
+            } catch (_: Exception) {
+                callback.failed()
+            } catch (_: LinkageError) {
+                callback.failed()
+            }
+        }
+    }
+
+    @Synchronized
+    fun channelToken(channel: String, token: String) {
+        if (channel !in listOf("rustore", "huawei") || token.isBlank()) return
+        val active = channelRegistrations[channel]
+        if (active == null) pendingChannelTokens[channel] = token else active.refreshed(token)
+    }
+
+    private fun channelRoutes(): org.json.JSONObject = runCatching {
+        org.json.JSONObject(secureStorage?.getString("channel_routes") ?: "{}")
+    }.getOrElse { org.json.JSONObject() }
+
+    /** Keep receipts and taps associated with the actual delivery, also after process restart. */
+    fun channelMessage(context: Context, channel: String, data: Map<String, String>?): Boolean {
+        if (channel != "rustore" && channel != "huawei") return false
+        if (data == null || !restore(context)) return false
+        val id = data["notification_id"]?.takeIf { it.isNotBlank() } ?: return false
+        val subscription = data["pp_subscription"] ?: return false
+        if (secureStorage?.getString("subscription_$channel") != subscription) return false
+        val parsed = NotificationParser().parseChannel(data) ?: return false
+        synchronized(this) {
+            val routes = channelRoutes().put(id, subscription)
+            while (routes.length() > 100) routes.remove(routes.keys().next())
+            secureStorage?.putString("channel_routes", routes.toString())
+        }
+        return handleParsed(context, parsed, true)
     }
 
     companion object {

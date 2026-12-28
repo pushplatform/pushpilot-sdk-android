@@ -5,6 +5,11 @@ plugins {
     id("com.google.gms.google-services") version "4.4.0" apply false
 }
 
+project(":sdk") {
+    group = "ru.pushplatform"
+    version = rootProject.file("VERSION").readText().trim()
+}
+
 tasks.register("clean", Delete::class) {
     delete(rootProject.layout.buildDirectory)
 }

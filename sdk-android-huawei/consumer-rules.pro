@@ -1,0 +1,1 @@
+-keep class com.pushplatform.huawei.Channel { public <init>(); }

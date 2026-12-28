@@ -357,13 +357,27 @@ if [[ $mode != --prepared ]]; then
         GPG_TTY=$(tty)
         export GPG_TTY
     fi
-    "$root/gradlew" -p "$root" :sdk:publishReleasePublicationToReleaseStagingRepository -Psigning.gnupg.keyName="$signing_key" --no-daemon --console=plain
+    "$root/gradlew" -p "$root" :sdk:publishReleasePublicationToReleaseStagingRepository \
+        :sdk-android-rustore:publishReleasePublicationToReleaseStagingRepository \
+        :sdk-android-huawei:publishReleasePublicationToReleaseStagingRepository \
+        -Psigning.gnupg.keyName="$signing_key" --no-daemon --console=plain
 fi
 collect_assets "$staging/$coordinate"
 prepare_bundle "$staging/$coordinate"
 # Copy only the new immutable coordinate; never replace older release files.
 mkdir -p "$repository/$(dirname "$coordinate")"
 cp -R "$staging/$coordinate" "$repository/$coordinate"
+# The optional Android transports are distributed on the GitHub Maven branch.
+# Stage both with the core in a single commit. Central still receives only the core.
+for artifact in sdk-android-rustore sdk-android-huawei; do
+    path="ru/pushplatform/$artifact/$sdk_version"
+    [[ ! -e "$repository/$path" ]] || fail "Refusing to overwrite $path"
+    for suffix in aar pom; do
+        [[ -s "$staging/$path/$artifact-$sdk_version.$suffix" ]] || fail "Missing $artifact $suffix"
+    done
+    mkdir -p "$repository/$(dirname "$path")"
+    cp -R "$staging/$path" "$repository/$path"
+done
 python3 - "$repository/$(dirname "$coordinate")" <<'PYMETA'
 from pathlib import Path
 import datetime,hashlib,sys,xml.etree.ElementTree as ET

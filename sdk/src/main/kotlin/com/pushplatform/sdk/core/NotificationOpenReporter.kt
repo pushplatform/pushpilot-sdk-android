@@ -12,6 +12,7 @@ class NotificationOpenReporter {
     private val pending = LinkedHashSet<String>()
     private var apiClient: ApiClient? = null
     private var applicationId: String? = null
+    internal var route: (String) -> String? = { null }
     private var subscriptionId: () -> String? = { null }
 
     fun report(notificationId: String) {
@@ -42,7 +43,7 @@ class NotificationOpenReporter {
         val (target, ids) = ready
         val (client, appId, subscription) = target
         ids.forEach { id ->
-            client.reportOpen(id, appId, subscription) { result ->
+            client.reportOpen(id, appId, route(id) ?: subscription) { result ->
                 if (result is ApiClient.Result.Failure) {
                     client.diagnostics?.report("open")
                     Logger.debug("Notification open was not recorded: ${result.error.message}")

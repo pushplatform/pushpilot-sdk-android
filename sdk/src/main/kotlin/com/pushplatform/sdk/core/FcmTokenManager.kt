@@ -7,20 +7,27 @@ class FcmTokenManager @JvmOverloads constructor(
     private val tokenRegistry: TokenRegistry,
     private val environment: String = "production"
 ) {
+    private var channel = "fcm"
+    private val storageKey get() = channel + SUFFIX
+
+    internal constructor(storage: SecureStorage, tokenRegistry: TokenRegistry,
+                         environment: String, channel: String) : this(storage, tokenRegistry, environment) {
+        this.channel = channel
+    }
 
     fun saveToken(token: String) {
-        val previousToken = storage.getString(KEY_FCM_TOKEN)
+        val previousToken = storage.getString(storageKey)
 
         if (token != previousToken) {
-            Logger.debug("FCM token changed: ${Logger.tokenMasked(token)}")
-            storage.putString(KEY_FCM_TOKEN, token)
+            Logger.debug("$channel token changed")
+            storage.putString(storageKey, token)
         } else {
-            Logger.debug("FCM token unchanged")
+            Logger.debug("$channel token unchanged")
         }
     }
 
     fun getToken(): String? {
-        return storage.getString(KEY_FCM_TOKEN)
+        return storage.getString(storageKey)
     }
 
     fun registerToken(
@@ -31,7 +38,7 @@ class FcmTokenManager @JvmOverloads constructor(
     ) {
         tokenRegistry.registerToken(
             installationId = installationId,
-            provider = "fcm",
+            provider = channel,
             token = token,
             bundleId = bundleId,
             environment = environment,
@@ -40,10 +47,10 @@ class FcmTokenManager @JvmOverloads constructor(
     }
 
     fun clearToken() {
-        storage.remove(KEY_FCM_TOKEN)
+        storage.remove(storageKey)
     }
 
     companion object {
-        private const val KEY_FCM_TOKEN = "fcm_token"
+        private const val SUFFIX = "_token"
     }
 }

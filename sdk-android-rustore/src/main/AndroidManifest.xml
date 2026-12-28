@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <meta-data android:name="com.pushplatform.channel.rustore" android:value="com.pushplatform.rustore.Channel" />
+        <service android:name=".PushService" android:exported="true">
+            <intent-filter>
+                <action android:name="ru.rustore.sdk.pushclient.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

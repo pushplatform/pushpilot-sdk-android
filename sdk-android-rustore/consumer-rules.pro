@@ -1,0 +1,1 @@
+-keep class com.pushplatform.rustore.Channel { public <init>(); }

@@ -15,6 +15,18 @@ import org.robolectric.annotation.Config
 @Config(sdk = [21])
 class NotificationParserTest {
 
+    @Test
+    fun channelMessagesKeepCustomDataSeparateFromDisplayFields() {
+        val fields = mapOf("notification_id" to "notice", "pp_subscription" to "sub",
+            "pp_data" to """{"title":"hidden","url":"https://example.org","event_id":"event"}""")
+        val background = parser.parseChannel(fields)!!
+        assertNull(background.title)
+        assertEquals("event", background.eventId)
+        assertEquals(mapOf("url" to "https://example.org"), background.customData)
+        assertEquals("visible", parser.parseChannel(fields + ("title" to "visible"))!!.title)
+        assertNull(parser.parseChannel(fields + ("pp_data" to "bad")))
+    }
+
     private lateinit var parser: NotificationParser
 
     @Before

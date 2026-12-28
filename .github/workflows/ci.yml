@@ -22,4 +22,4 @@ jobs:
         with:
           gradle-version: ${{ steps.gradle_version.outputs.value }}
           cache-provider: basic
-      - run: gradle :sdk:testDebugUnitTest --no-daemon
+      - run: gradle :sdk:testDebugUnitTest :sdk-android-rustore:assembleRelease :sdk-android-huawei:assembleRelease --no-daemon

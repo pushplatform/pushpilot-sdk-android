@@ -21,6 +21,7 @@ class TokenRegistry @JvmOverloads constructor(
 
     /** FCM subscription id from the last successful token registration. */
     fun getSubscriptionId(): String? = storage.getString(KEY_SUBSCRIPTION_ID)
+        ?: storage.getString("subscription_huawei") ?: storage.getString("subscription_rustore")
 
     fun registerToken(
         installationId: String,
@@ -54,7 +55,12 @@ class TokenRegistry @JvmOverloads constructor(
                     is ApiClient.Result.Success -> {
                         Logger.debug("Token registered successfully on attempt ${attempt + 1}")
                         val subscriptionId = result.value
-                        if (subscription.provider == "fcm" && subscriptionId != null && storage.putString(KEY_SUBSCRIPTION_ID, subscriptionId)) {
+                        val key = when (subscription.provider) {
+                            "fcm" -> KEY_SUBSCRIPTION_ID
+                            "huawei", "rustore" -> "subscription_${subscription.provider}"
+                            else -> null
+                        }
+                        if (key != null && subscriptionId != null && storage.putString(key, subscriptionId)) {
                             onSubscriptionId?.invoke(subscriptionId)
                         }
                         callback(Result.Success(Unit))
