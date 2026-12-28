@@ -2,9 +2,9 @@
 
 Repository URL: https://raw.githubusercontent.com/pushplatform/pushpilot-sdk-android/maven/
 
-Dependency: ru.pushplatform:sdk-android:2.0.5
+Dependency: ru.pushplatform:sdk-android:2.0.6
 
-Source: https://github.com/pushplatform/pushpilot-sdk-android/commit/4459ceda15a8955f2634093648d015079409e307
+Source: https://github.com/pushplatform/pushpilot-sdk-android/commit/b19fe53580e8646baf5de455cf175bb47aa36fd7
 
 Release instructions: https://github.com/pushplatform/pushpilot-sdk-android/blob/main/README.md
 

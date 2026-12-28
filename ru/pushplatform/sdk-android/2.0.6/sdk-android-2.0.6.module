@@ -1,0 +1,124 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "ru.pushplatform",
+    "module": "sdk-android",
+    "version": "2.0.6",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.13"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "1.9.24"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "sdk-android-2.0.6.aar",
+          "url": "sdk-android-2.0.6.aar",
+          "size": 199499,
+          "sha512": "1461010d2ab7edd49ea566dadbcfe6fb1e9e8b50a0a1a10d171c2ad9b52176ea3c40951ce96fdef5a1aa395eb39841d11c3c5b58c110205dd9a3bd6e2def1f46",
+          "sha256": "879813d711f5f76ee3872e26629ccc9121ae6189163a8e47729ccb74aa8428f9",
+          "sha1": "1109b35239731d2d40f170fa67a63505a4ed3404",
+          "md5": "7bc8bc30303162a5eec0624fbca2ab39"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "androidx.core",
+          "module": "core-ktx",
+          "version": {
+            "requires": "1.12.0"
+          }
+        },
+        {
+          "group": "androidx.security",
+          "module": "security-crypto",
+          "version": {
+            "requires": "1.1.0-alpha06"
+          }
+        },
+        {
+          "group": "com.squareup.okhttp3",
+          "module": "okhttp",
+          "version": {
+            "requires": "4.12.0"
+          }
+        },
+        {
+          "group": "com.google.firebase",
+          "module": "firebase-messaging",
+          "version": {
+            "requires": "24.1.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "1.9.24"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "sdk-android-2.0.6.aar",
+          "url": "sdk-android-2.0.6.aar",
+          "size": 199499,
+          "sha512": "1461010d2ab7edd49ea566dadbcfe6fb1e9e8b50a0a1a10d171c2ad9b52176ea3c40951ce96fdef5a1aa395eb39841d11c3c5b58c110205dd9a3bd6e2def1f46",
+          "sha256": "879813d711f5f76ee3872e26629ccc9121ae6189163a8e47729ccb74aa8428f9",
+          "sha1": "1109b35239731d2d40f170fa67a63505a4ed3404",
+          "md5": "7bc8bc30303162a5eec0624fbca2ab39"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "sdk-android-2.0.6-sources.jar",
+          "url": "sdk-android-2.0.6-sources.jar",
+          "size": 32715,
+          "sha512": "32f5842bac43d3dbf3814d1f16fc4a9327d9df456b9d8de0b268ecab438c75b8e8f5a7e46228d0f0505bd4e72cf90517e2f7e20d01005ab80ceba64e3c9f690a",
+          "sha256": "8046a11f43d95015a64b54175971bb55a502cc2d2d0e9e70ce21ae41561b914f",
+          "sha1": "4908d081b615725013b1237459d71974909ba85f",
+          "md5": "70e8389910f1af363dc2fbf03a1a72a7"
+        }
+      ]
+    }
+  ]
+}
